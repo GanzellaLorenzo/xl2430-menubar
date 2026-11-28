@@ -31,7 +31,20 @@ install: $(APP)
 	cp -R $(APP) /Applications/
 	@echo "instalado em /Applications/$(APP)"
 
+# sobe sozinho no login (LaunchAgent, sem depender de Item de Login)
+agent: install
+	mkdir -p ~/Library/LaunchAgents
+	cp com.ganzella.xl2430.plist ~/Library/LaunchAgents/
+	-launchctl bootout gui/$$(id -u)/com.ganzella.xl2430 2>/dev/null
+	launchctl bootstrap gui/$$(id -u) ~/Library/LaunchAgents/com.ganzella.xl2430.plist
+	@echo "agente carregado"
+
+unagent:
+	-launchctl bootout gui/$$(id -u)/com.ganzella.xl2430 2>/dev/null
+	rm -f ~/Library/LaunchAgents/com.ganzella.xl2430.plist
+	@echo "agente removido"
+
 clean:
 	rm -rf $(APP)
 
-.PHONY: all run install clean
+.PHONY: all run install agent unagent clean

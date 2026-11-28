@@ -28,8 +28,15 @@ make run        # abre
 make install    # copia para /Applications
 ```
 
-Para abrir no login: Ajustes do Sistema → Geral → Itens de Login → adicionar
-`XL2430.app`.
+Para subir sozinho no login:
+
+```bash
+make agent      # instala em /Applications e carrega um LaunchAgent
+make unagent    # remove
+```
+
+O LaunchAgent (`com.ganzella.xl2430.plist`) é mais confiável que Item de Login:
+roda como processo interativo e sobrevive a logout/login sem duplicar.
 
 ## Duas máquinas no mesmo monitor
 
