@@ -7,12 +7,17 @@ quando você abre o menu.
 
 ```
 🖥 ▾
-├─ ✓ Leitura      blur off · brilho 70 · gamma 3 · vibrance 9
+├─ ✓ Leitura          blur off · brilho 70
+├─ Brilho            ▸ 50 / 70 / 100
 ├───────────────
-├─ blur on · brilho 100
+├─ blur off · brilho 70
 ├───────────────
 └─ Sair
 ```
+
+`Leitura` aplica o perfil inteiro (blur off, gamma 3, vibrance 9, brilho 70). O
+submenu **Brilho** mexe só no `0x10`, para ajustar na hora sem reaplicar o resto —
+útil porque a luz do ambiente muda e o perfil não deveria.
 
 **Só o perfil de leitura.** No Mac o monitor não serve para jogar — os perfis de
 strobing ficam no app do Windows. Aqui basta uma coisa: transformar o painel em
@@ -54,7 +59,7 @@ make unagent    # remove
 Brilho e strobe ficam no monitor, não por entrada. Com o PC no DisplayPort e o
 Mac no HDMI, os dois apps escrevem os mesmos registradores:
 
-- **Leitura** no Mac → brilho 25 e blur off nas duas máquinas
+- **Leitura** no Mac → brilho 70 e blur off nas duas máquinas
 - **Game** no PC → brilho 100 e blur on nas duas máquinas
 
 Vale o último que rodou, e o monitor mantém isso em qualquer entrada. É o

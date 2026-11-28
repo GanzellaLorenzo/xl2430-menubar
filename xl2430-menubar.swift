@@ -196,6 +196,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var link: DDCLink?
     var statusLine: NSMenuItem!
     var profileItems: [NSMenuItem] = []
+    var brightnessItems: [NSMenuItem] = []
+    let brightnessValues: [UInt16] = [50, 70, 100]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -219,6 +221,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(mi)
             profileItems.append(mi)
         }
+
+        let brightnessMenu = NSMenu()
+        for v in brightnessValues {
+            let mi = NSMenuItem(title: String(v), action: #selector(applyBrightness(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = v
+            brightnessMenu.addItem(mi)
+            brightnessItems.append(mi)
+        }
+        let brightnessRoot = NSMenuItem(title: "Brilho", action: nil, keyEquivalent: "")
+        brightnessRoot.submenu = brightnessMenu
+        menu.addItem(brightnessRoot)
 
         menu.addItem(.separator())
 
@@ -255,10 +269,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let blur = blurV.cur
         let bright = brightV.cur
-        let leitura = (blur == 0 && bright <= 40)
-        for mi in profileItems { mi.state = leitura ? .on : .off }
+        for mi in profileItems { mi.state = (blur == 0) ? .on : .off }
+        for mi in brightnessItems {
+            mi.state = ((mi.representedObject as? UInt16) == bright) ? .on : .off
+        }
 
         statusLine.title = String(format: "blur %@ · brilho %d", blur == 1 ? "on" : "off", bright)
+    }
+
+    @objc func applyBrightness(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? UInt16,
+              let link = openDisplay() else { return }
+        ddcWrite(link, 0x10, value)
+        usleep(250_000)
+        refresh()
     }
 
     @objc func applyProfile(_ sender: NSMenuItem) {
