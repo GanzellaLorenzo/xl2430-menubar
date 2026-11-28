@@ -92,6 +92,32 @@ Se você apertar por acidente um dos botões do S-Switch, o monitor vai para
 FPS1/FPS2/RTS e volta ao Standard **segurando Return por 8 s** — esse caminho é
 interno do firmware e não trava.
 
+## HDMI não funciona (limitação do Mac, não do app)
+
+No M1 Pro o HDMI não é nativo — o barramento sai do DisplayPort e passa por um
+conversor:
+
+```
+port-hdmi-1
+  └─ dp2hdmi-gpio
+```
+
+Esse conversor **não entrega o canal DDC**. Testado com quatro variantes de
+pacote (src-first, dst-first, offset 0x00, src 0x50) e dois VCPs diferentes: todas
+voltam exatamente o mesmo NAK,
+
+```
+6E 80 BE    (0x80 = nenhum byte de dados)
+```
+
+com `IOAVServiceWriteI2C` e `IOAVServiceReadI2C` retornando sucesso. Ou seja: o
+I²C responde, o monitor é que nunca recebe a pergunta.
+
+**Use USB-C → DisplayPort.** O DP alt mode é direto, sem conversor, e é o caminho
+que o `m1ddc` e o BetterDisplay suportam.
+
+---
+
 ## Limitações
 
 - HDMI nesse monitor é 60 Hz por hardware. É por isso que o perfil Leitura
