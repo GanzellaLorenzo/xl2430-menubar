@@ -198,6 +198,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var profileItems: [NSMenuItem] = []
     var brightnessItems: [NSMenuItem] = []
     let brightnessValues: [UInt16] = [50, 70, 100]
+    var inputItems: [NSMenuItem] = []
+    let inputValues: [(String, UInt16)] = [("HDMI-1 (Mac)", 0x11), ("DisplayPort (PC)", 0x0F)]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -234,6 +236,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         brightnessRoot.submenu = brightnessMenu
         menu.addItem(brightnessRoot)
 
+        let inputMenu = NSMenu()
+        for (label, value) in inputValues {
+            let mi = NSMenuItem(title: label, action: #selector(selectInput(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = value
+            inputMenu.addItem(mi)
+            inputItems.append(mi)
+        }
+        let inputRoot = NSMenuItem(title: "Entrada", action: nil, keyEquivalent: "")
+        inputRoot.submenu = inputMenu
+        menu.addItem(inputRoot)
+
         menu.addItem(.separator())
 
         statusLine = NSMenuItem(title: "lendo...", action: nil, keyEquivalent: "")
@@ -269,12 +283,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let blur = blurV.cur
         let bright = brightV.cur
+        if let inputV = ddcRead(link, 0x60) {
+            for mi in inputItems {
+                mi.state = ((mi.representedObject as? UInt16) == inputV.cur) ? .on : .off
+            }
+        }
         for mi in profileItems { mi.state = (blur == 0) ? .on : .off }
         for mi in brightnessItems {
             mi.state = ((mi.representedObject as? UInt16) == bright) ? .on : .off
         }
 
         statusLine.title = String(format: "blur %@ · brilho %d", blur == 1 ? "on" : "off", bright)
+    }
+
+    @objc func selectInput(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? UInt16,
+              let link = openDisplay() else { return }
+        ddcWrite(link, 0x60, value)
+        // O monitor leva cerca de 1 s para trocar de fato.
+        usleep(1_000_000)
+        refresh()
     }
 
     @objc func applyBrightness(_ sender: NSMenuItem) {

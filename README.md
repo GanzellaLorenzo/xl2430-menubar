@@ -9,6 +9,7 @@ quando você abre o menu.
 🖥 ▾
 ├─ ✓ Leitura          blur off · brilho 70
 ├─ Brilho            ▸ 50 / 70 / 100
+├─ Entrada           ▸ ✓ HDMI-1 (Mac) / DisplayPort (PC)
 ├───────────────
 ├─ blur off · brilho 70
 ├───────────────
@@ -175,6 +176,22 @@ chip=0xB7 offset=0x00
 0x60 input      17 (max 14)
 0xF0 ama        1 (max 2)
 ```
+
+## Trocar de entrada pelo menu
+
+`Entrada → DisplayPort (PC)` escreve `0x60 = 0x0F`; `HDMI-1 (Mac)` escreve `0x11`.
+O check vem do valor lido do monitor, não de memória do app.
+
+**Troca para a outra máquina é de ida.** O DDC/CI deste monitor responde na
+entrada ativa; depois de mudar para o DisplayPort, este Mac deixa de alcançar o
+monitor pela HDMI. Para voltar, use o OSD do monitor (`System → Input`) ou o app
+do PC. É o comportamento esperado: você troca a partir da máquina que está
+deixando, não da que está indo.
+
+Escrever o valor da entrada atual é um no-op confirmado — o monitor aceita e não
+pisca.
+
+---
 
 ## VCPs além do básico
 
