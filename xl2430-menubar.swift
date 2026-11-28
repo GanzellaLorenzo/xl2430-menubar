@@ -29,14 +29,42 @@ func IOAVServiceReadI2C(_ service: CFTypeRef, _ chipAddress: UInt32, _ offset: U
 func IOAVServiceWriteI2C(_ service: CFTypeRef, _ chipAddress: UInt32, _ offset: UInt32,
                          _ data: UnsafeRawPointer, _ size: UInt32) -> IOReturn
 
-let CHIP: UInt32 = 0x37
-let OFFSET: UInt32 = 0x51
+// O HDMI do M1 Pro nao e nativo: o sinal sai em DisplayPort e passa por um
+// bridge MegaChips MCDP29xx. Ali o DDC/CI responde em dois enderecos diferentes
+// (0xB7) e num offset diferente (0x00). Usar 0x37/0x51 devolve um frame NULL
+// (6E 80 BE) que tem checksum valido mas nao carrega dado nenhum.
+//
+// Detectado pela propriedade EPICProviderClass do no pai do DCPAVServiceProxy.
+
+struct DDCLink {
+    let service: IOAVServiceRef
+    let chip: UInt32
+    let offset: UInt32
+}
+
+let CHIP_DEFAULT: UInt32 = 0x37
+let CHIP_MCDP29XX: UInt32 = 0xB7
+let OFFSET_DEFAULT: UInt32 = 0x51
+let OFFSET_MCDP29XX: UInt32 = 0x00
 let DEST: UInt8 = 0x6E
 let SRC: UInt8 = 0x51
 
-// MARK: - DDC
+func strProp(_ s: io_service_t, _ key: String) -> String? {
+    return IORegistryEntryCreateCFProperty(s, key as CFString, kCFAllocatorDefault, 0)?
+        .takeRetainedValue() as? String
+}
 
-func findExternalDisplay() -> IOAVServiceRef? {
+// Sobe um nivel na cadeia de registro. O EPICProviderClass fica no pai do
+// DCPAVServiceProxy, nao nele.
+func isMCDP29XX(_ proxy: io_service_t) -> Bool {
+    var parent: io_registry_entry_t = 0
+    guard IORegistryEntryGetParentEntry(proxy, kIOServicePlane, &parent) == KERN_SUCCESS,
+          parent != 0 else { return false }
+    defer { IOObjectRelease(parent) }
+    return strProp(parent, "EPICProviderClass") == "AppleDCPMCDP29XX"
+}
+
+func openDisplay() -> DDCLink? {
     var iter: io_iterator_t = 0
     guard IOServiceGetMatchingServices(kIOMainPortDefault,
                                        IOServiceMatching("DCPAVServiceProxy"),
@@ -48,14 +76,14 @@ func findExternalDisplay() -> IOAVServiceRef? {
         if service == 0 { break }
         defer { IOObjectRelease(service) }
 
-        let loc = IORegistryEntryCreateCFProperty(service, "Location" as CFString,
-                                                  kCFAllocatorDefault, 0)?
-            .takeRetainedValue() as? String
+        guard strProp(service, "Location") == "External",
+              let svc = IOAVServiceCreateWithService(kCFAllocatorDefault, service)?.takeRetainedValue()
+        else { continue }
 
-        if loc == "External",
-           let svc = IOAVServiceCreateWithService(kCFAllocatorDefault, service)?.takeRetainedValue() {
-            return svc
-        }
+        let bridge = isMCDP29XX(service)
+        return DDCLink(service: svc,
+                       chip: bridge ? CHIP_MCDP29XX : CHIP_DEFAULT,
+                       offset: bridge ? OFFSET_MCDP29XX : OFFSET_DEFAULT)
     }
     return nil
 }
@@ -67,42 +95,54 @@ func checksum(_ bytes: [UInt8]) -> UInt8 {
 }
 
 @discardableResult
-func ddcWrite(_ svc: IOAVServiceRef, _ vcp: UInt8, _ value: UInt16) -> Bool {
+func ddcWrite(_ link: DDCLink, _ vcp: UInt8, _ value: UInt16) -> Bool {
     var packet: [UInt8] = [SRC, 0x84, 0x03, vcp,
                            UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF)]
     packet.append(checksum(packet))
 
-    // Uma escrita isolada às vezes é descartada sem erro: manda duas vezes.
+    // O bridge descarta o primeiro pacote: mandar duas vezes, 10 ms apartadas.
     var ok = false
     for _ in 0..<2 {
         let r = packet.withUnsafeBytes {
-            IOAVServiceWriteI2C(svc, CHIP, OFFSET, $0.baseAddress!, UInt32(packet.count))
+            IOAVServiceWriteI2C(link.service, link.chip, link.offset, $0.baseAddress!, UInt32(packet.count))
         }
         if r == kIOReturnSuccess { ok = true }
-        usleep(60_000)
+        usleep(10_000)
     }
     return ok
 }
 
-func ddcRead(_ svc: IOAVServiceRef, _ vcp: UInt8) -> (cur: UInt16, max: UInt16)? {
+func ddcRead(_ link: DDCLink, _ vcp: UInt8) -> (cur: UInt16, max: UInt16)? {
     var packet: [UInt8] = [SRC, 0x82, 0x01, vcp]
     packet.append(checksum(packet))
 
-    let w = packet.withUnsafeBytes {
-        IOAVServiceWriteI2C(svc, CHIP, OFFSET, $0.baseAddress!, UInt32(packet.count))
+    for _ in 0..<2 {
+        _ = packet.withUnsafeBytes {
+            IOAVServiceWriteI2C(link.service, link.chip, link.offset, $0.baseAddress!, UInt32(packet.count))
+        }
+        usleep(10_000)
     }
-    guard w == kIOReturnSuccess else { return nil }
-    usleep(80_000)
+    // O bridge precisa de ~50 ms antes de servir a resposta.
+    usleep(50_000)
 
     var reply = [UInt8](repeating: 0, count: 12)
     let r = reply.withUnsafeMutableBytes {
-        IOAVServiceReadI2C(svc, CHIP, OFFSET, $0.baseAddress!, 12)
+        IOAVServiceReadI2C(link.service, link.chip, link.offset, $0.baseAddress!, 12)
     }
-    guard r == kIOReturnSuccess, reply[0] == DEST, reply[2] == 0x82, reply[3] >= 0x02 else {
-        return nil
-    }
-    return ((UInt16(reply[6]) << 8) | UInt16(reply[7]),
-            (UInt16(reply[8]) << 8) | UInt16(reply[9]))
+    // O bridge devolve o opcode como 0x02, nao 0x82 como manda a spec VESA.
+    // Aceita os dois e valida pelo VCP no byte 4.
+    guard r == kIOReturnSuccess,
+          reply[0] == DEST,
+          reply[2] == 0x82 || reply[2] == 0x02,
+          reply[4] == vcp
+    else { return nil }
+
+    // Neste bridge os bytes 6-7 sao o MAXIMO e 8-9 o valor atual (a ordem
+    // inversa da maioria das implementacoes). Confirmado comparando com os
+    // valores que o OSD mostra: area 48/100, intensity 24/25, vibrance 10/20.
+    let maxValue = (UInt16(reply[6]) << 8) | UInt16(reply[7])
+    let current  = (UInt16(reply[8]) << 8) | UInt16(reply[9])
+    return (current, maxValue)
 }
 
 // MARK: - Perfis
@@ -122,12 +162,32 @@ let profiles: [Profile] = [
     Profile(name: "Leitura", blur: 0, brightness: 25, vibrance: 9, area: 0, intensity: 0),
 ]
 
+// MARK: - Aplicar
+
+func apply(_ p: Profile, to link: DDCLink) {
+    // Nunca escreve 0xDC: mudar o picture mode por DDC trava o scanout desse
+    // monitor e deixa a imagem dupla.
+    ddcWrite(link, 0x4D, p.blur)
+    usleep(150_000)
+    ddcWrite(link, 0x10, p.brightness)
+    usleep(150_000)
+    ddcWrite(link, 0x89, p.vibrance)
+    usleep(150_000)
+
+    if p.area != 0 {
+        ddcWrite(link, 0x4E, p.area)
+        usleep(150_000)
+        ddcWrite(link, 0x4F, p.intensity)
+        usleep(150_000)
+    }
+}
+
 // MARK: - App
 
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var item: NSStatusItem!
     var menu: NSMenu!
-    var service: IOAVServiceRef?
+    var link: DDCLink?
     var statusLine: NSMenuItem!
     var profileItems: [NSMenuItem] = []
 
@@ -173,8 +233,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func refresh() {
-        service = findExternalDisplay()
-        guard let svc = service else {
+        guard let link = openDisplay() else {
             statusLine.title = "monitor não encontrado"
             profileItems.forEach { $0.state = .off }
             return
@@ -182,7 +241,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // Se o monitor nao responde (outra entrada ativa, cabo fora), nao invente
         // valores: diga que nao respondeu.
-        guard let blurV = ddcRead(svc, 0x4D), let brightV = ddcRead(svc, 0x10) else {
+        guard let blurV = ddcRead(link, 0x4D), let brightV = ddcRead(link, 0x10) else {
             statusLine.title = "monitor não responde"
             profileItems.forEach { $0.state = .off }
             return
@@ -199,29 +258,62 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func applyProfile(_ sender: NSMenuItem) {
         guard let name = sender.representedObject as? String,
               let p = profiles.first(where: { $0.name == name }) else { return }
-        guard let svc = findExternalDisplay() else {
+        guard let link = openDisplay() else {
             statusLine.title = "monitor não encontrado"
             return
         }
-
-        // Nunca escreve 0xDC: mudar o picture mode por DDC trava o scanout
-        // desse monitor e deixa a imagem dupla.
-        ddcWrite(svc, 0x4D, p.blur)
-        usleep(150_000)
-        ddcWrite(svc, 0x10, p.brightness)
-        usleep(150_000)
-        ddcWrite(svc, 0x89, p.vibrance)
-        usleep(150_000)
-
-        if p.area != 0 {
-            ddcWrite(svc, 0x4E, p.area)
-            usleep(150_000)
-            ddcWrite(svc, 0x4F, p.intensity)
-            usleep(150_000)
-        }
-
+        apply(p, to: link)
         refresh()
     }
+}
+
+// Uso pela linha de comando:
+//   xl2430-menubar --probe            le o estado e sai
+//   xl2430-menubar --apply leitura    aplica um perfil e sai
+let cliArgs = CommandLine.arguments
+
+if let i = cliArgs.firstIndex(of: "--apply"), i + 1 < cliArgs.count {
+    let wanted = cliArgs[i + 1].lowercased()
+    guard let link = openDisplay() else { print("sem display externo"); exit(2) }
+    guard let p = profiles.first(where: { $0.name.lowercased() == wanted }) else {
+        print("perfil desconhecido: " + wanted + " (use leitura)")
+        exit(1)
+    }
+    apply(p, to: link)
+    usleep(400_000)
+    for (name, code) in [("blur", UInt8(0x4D)), ("bright", UInt8(0x10)), ("vibrance", UInt8(0x89))] {
+        if let v = ddcRead(link, code) {
+            print(name + " = " + String(v.cur))
+        } else {
+            print(name + " = sem resposta")
+        }
+    }
+    exit(0)
+}
+
+// Modo de diagnostico: `XL2430.app/Contents/MacOS/xl2430-menubar --probe`
+// imprime o estado e sai. Nao abre a barra.
+if CommandLine.arguments.contains("--probe") {
+    guard let link = openDisplay() else {
+        print("sem display externo")
+        exit(2)
+    }
+    print(String(format: "chip=0x%02X offset=0x%02X", link.chip, link.offset))
+    let known: [(String, UInt8)] = [
+        ("blur", 0x4D), ("bright", 0x10), ("area", 0x4E),
+        ("intensity", 0x4F), ("vibrance", 0x89), ("mode", 0xDC),
+    ]
+    for (name, code) in known {
+        let label = name.padding(toLength: 10, withPad: " ", startingAt: 0)
+        if let v = ddcRead(link, code) {
+            print("0x" + String(format: "%02X", code) + " " + label
+                  + String(format: " %d (max %d)", v.cur, v.max))
+        } else {
+            print("0x" + String(format: "%02X", code) + " " + label + " sem resposta")
+        }
+        usleep(60_000)
+    }
+    exit(0)
 }
 
 let app = NSApplication.shared

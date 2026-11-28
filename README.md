@@ -92,29 +92,60 @@ Se você apertar por acidente um dos botões do S-Switch, o monitor vai para
 FPS1/FPS2/RTS e volta ao Standard **segurando Return por 8 s** — esse caminho é
 interno do firmware e não trava.
 
-## HDMI não funciona (limitação do Mac, não do app)
+## HDMI funciona — mas com outro endereço
 
-No M1 Pro o HDMI não é nativo — o barramento sai do DisplayPort e passa por um
-conversor:
+No M1 Pro o HDMI não é nativo: o sinal sai em DisplayPort e passa por um bridge
+**MegaChips MCDP29xx**. Nesse caminho o DDC/CI tem três particularidades, todas
+medidas neste monitor:
+
+| Item | Valor |
+|---|---|
+| chip address | **`0xB7`** (não `0x37`) |
+| offset | **`0x00`** (não `0x51`) |
+| ordem dos bytes | `[6..7]` = **máximo**, `[8..9]` = **atual** (invertida) |
+| writes | mandar **duas vezes**, 10 ms de intervalo |
+| leitura | esperar **50 ms** antes de ler |
+| opcode no reply | pode vir **`0x02`** em vez de `0x82` |
+
+Sem isso o conversor responde um frame NULL perfeitamente válido:
 
 ```
-port-hdmi-1
-  └─ dp2hdmi-gpio
+6E 80 BE      checksum = 0x50 ^ 0x6E ^ 0x80 = 0xBE
 ```
 
-Esse conversor **não entrega o canal DDC**. Testado com quatro variantes de
-pacote (src-first, dst-first, offset 0x00, src 0x50) e dois VCPs diferentes: todas
-voltam exatamente o mesmo NAK,
+que parece resposta do monitor e não é. O EDID (`0x50`) lê normalmente nos dois
+modos, então o barramento parecer vivo enquanto o DDC nunca chega.
+
+A detecção é pela propriedade `EPICProviderClass` do **nó pai** do
+`DCPAVServiceProxy`:
+
+```swift
+IORegistryEntryCreateCFProperty(parent, "EPICProviderClass", ...)
+  == "AppleDCPMCDP29XX"   →  chip 0xB7, offset 0x00
+```
+
+O `ioreg` mostra a cadeia assim:
 
 ```
-6E 80 BE    (0x80 = nenhum byte de dados)
+DCPAVServiceProxy  (Location=External)
+  └─ dispext0:dcpav-service-epic:0   EPIC = AppleDCPMCDP29XX
 ```
 
-com `IOAVServiceWriteI2C` e `IOAVServiceReadI2C` retornando sucesso. Ou seja: o
-I²C responde, o monitor é que nunca recebe a pergunta.
+### Diagnóstico
 
-**Use USB-C → DisplayPort.** O DP alt mode é direto, sem conversor, e é o caminho
-que o `m1ddc` e o BetterDisplay suportam.
+```bash
+/Applications/XL2430.app/Contents/MacOS/xl2430-menubar --probe
+```
+
+```
+chip=0xB7 offset=0x00
+0x4D blur       0 (max 1)
+0x10 bright     25 (max 100)
+0x4E area       48 (max 100)
+0x4F intensity  24 (max 25)
+0x89 vibrance   9 (max 20)
+0xDC mode       0 (max 23)
+```
 
 ---
 
