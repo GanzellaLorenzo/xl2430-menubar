@@ -227,9 +227,13 @@ mude só se preferir o realce.
   desliga o Blur Reduction: a 60 Hz o strobing vira flicker puro.
 - **Faixa RGB e formato de cor do link não são legíveis por software.** O EDID
   deste monitor anuncia YCbCr 4:2:2 e 4:4:4 no bloco CEA, então o macOS *pode*
-  escolher 4:2:2 — que borra texto colorido. Confira no OSD em
-  `System → Information`: se aparecer `YUV` em vez de `RGB`, o link está em
-  subamostragem. `Picture → HDMI RGB PC Range` deve estar em `0-255`.
+  escolher 4:2:2 — que borra texto colorido.
+  O OSD **não informa** o formato: `System → Information` mostra só Model Name,
+  Input, Current Resolution e Optimum Resolution (confirmado no manual, pág. 54).
+  Só dá para julgar visualmente, por franja colorida em texto, ou removendo o
+  YCbCr do EDID.
+  O que dá para garantir por OSD é a faixa: `Display → HDMI RGB PC Range` deve
+  estar em **`RGB (0 ~ 255)`** (o outro valor é `RGB (16 ~ 235)`).
 - O perfil de cor que o macOS aplica vem do EDID; não há ICC customizado.
   Se quiser neutralizar, `Ajustes → Monitores → Perfil de cor`.
 
