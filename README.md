@@ -31,6 +31,19 @@ make install    # copia para /Applications
 Para abrir no login: Ajustes do Sistema → Geral → Itens de Login → adicionar
 `XL2430.app`.
 
+## Duas máquinas no mesmo monitor
+
+Brilho e strobe ficam no monitor, não por entrada. Com o PC no DisplayPort e o
+Mac no HDMI, os dois apps escrevem os mesmos registradores:
+
+- **Leitura** no Mac → brilho 25 e blur off nas duas máquinas
+- **Game** no PC → brilho 100 e blur on nas duas máquinas
+
+Vale o último que rodou, e o monitor mantém isso em qualquer entrada. É o
+comportamento esperado — basta aplicar o perfil da máquina onde você está.
+
+---
+
 ## Por que DDC/CI na mão
 
 `m1ddc` e `ddcctl` expõem brilho, contraste e entrada — **não VCP arbitrário**.
