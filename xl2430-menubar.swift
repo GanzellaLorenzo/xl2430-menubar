@@ -116,10 +116,10 @@ struct Profile {
     let intensity: UInt16
 }
 
+// No Mac o monitor so serve para leitura: nao faz sentido oferecer os perfis
+// de jogo aqui. O lado Windows (XL2430.exe) e que cuida dos perfis de strobing.
 let profiles: [Profile] = [
     Profile(name: "Leitura", blur: 0, brightness: 25, vibrance: 9, area: 0, intensity: 0),
-    Profile(name: "Game",    blur: 1, brightness: 100, vibrance: 10, area: 48, intensity: 24),
-    Profile(name: "Daily",   blur: 1, brightness: 100, vibrance: 10, area: 48, intensity: 20),
 ]
 
 // MARK: - App
@@ -133,8 +133,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = "XL"
-        item.button?.toolTip = "XL2430" 
+        if let button = item.button {
+            if let img = NSImage(systemSymbolName: "display", accessibilityDescription: "XL2430") {
+                img.isTemplate = true
+                button.image = img
+            } else {
+                button.title = "XL"
+            }
+            button.toolTip = "XL2430"
+        }
 
         menu = NSMenu()
         menu.delegate = self
@@ -175,21 +182,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let blur = ddcRead(svc, 0x4D)?.cur ?? 99
         let bright = ddcRead(svc, 0x10)?.cur ?? 0
-        let area = ddcRead(svc, 0x4E)?.cur ?? 0
-        let intens = ddcRead(svc, 0x4F)?.cur ?? 0
 
-        var active = "custom"
-        if blur == 0 && bright <= 40 {
-            active = "Leitura"
-        } else if blur == 1 && area == 48 {
-            if intens == 24 { active = "Game" }
-            else if intens == 20 { active = "Daily" }
-        }
+        let leitura = (blur == 0 && bright <= 40)
+        for mi in profileItems { mi.state = leitura ? .on : .off }
 
-        for mi in profileItems { mi.state = (mi.title == active) ? .on : .off }
-
-        statusLine.title = String(format: "blur %@ · brilho %d · area %d · intens %d",
-                                  blur == 1 ? "on" : "off", bright, area, intens)
+        statusLine.title = String(format: "blur %@ · brilho %d", blur == 1 ? "on" : "off", bright)
     }
 
     @objc func applyProfile(_ sender: NSMenuItem) {

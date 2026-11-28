@@ -6,18 +6,19 @@ Um arquivo Swift, zero dependências, sem polling: o estado do monitor só é li
 quando você abre o menu.
 
 ```
-XL  ▾
-├─ Leitura        blur off · brilho 25 · vibrance 9
-├─ Game           blur on  · brilho 100 · Area 48 / Intensity 24  (0,33 ms)
-├─ Daily          blur on  · brilho 100 · Area 48 / Intensity 20  (1,00 ms)
+🖥 ▾
+├─ ✓ Leitura      blur off · brilho 25 · vibrance 9
 ├───────────────
-├─ blur on · brilho 100 · area 48 · intens 24
+├─ blur on · brilho 100
 ├───────────────
 └─ Sair
 ```
 
-O item marcado é deduzido do estado real (`0x4D`, `0x10`, `0x4E`, `0x4F`), não de
-memória do app.
+**Só o perfil de leitura.** No Mac o monitor não serve para jogar — os perfis de
+strobing ficam no app do Windows. Aqui basta uma coisa: transformar o painel em
+algo confortável para texto.
+
+O item marcado é deduzido do estado real (`0x4D` e `0x10`), não de memória do app.
 
 ## Instalar
 
