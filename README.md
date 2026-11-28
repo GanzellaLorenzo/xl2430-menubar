@@ -180,16 +180,27 @@ chip=0xB7 offset=0x00
 ## Trocar de entrada pelo menu
 
 `Entrada → DisplayPort (PC)` escreve `0x60 = 0x0F`; `HDMI-1 (Mac)` escreve `0x11`.
-O check vem do valor lido do monitor, não de memória do app.
+O check vem do valor lido do monitor.
 
-**Troca para a outra máquina é de ida.** O DDC/CI deste monitor responde na
-entrada ativa; depois de mudar para o DisplayPort, este Mac deixa de alcançar o
-monitor pela HDMI. Para voltar, use o OSD do monitor (`System → Input`) ou o app
-do PC. É o comportamento esperado: você troca a partir da máquina que está
-deixando, não da que está indo.
+**Funciona nos dois sentidos**, medido: com o monitor exibindo o DisplayPort, este
+Mac ainda alcança o monitor pela HDMI e consegue mandá-lo de volta. O que não é
+confiável é a *leitura* durante a troca — o canal DDC fica instável por 1–2 s e
+devolve "sem resposta" ou o valor antigo. Por isso a troca é feita com
+retentativa e confirmação:
 
-Escrever o valor da entrada atual é um no-op confirmado — o monitor aceita e não
-pisca.
+```
+$ xl2430-menubar --input dp
+input = 15
+$ xl2430-menubar --input hdmi
+input = 17
+```
+
+Cada tentativa reabre o `IOAVService`, porque o serviço criado antes da troca
+para de responder. Sem isso o menu mostrava "não confirmou" em uma troca que
+tinha dado certo.
+
+Se o monitor estiver com `System → Other Settings → Input Auto Switch` em ON, ele
+pode escolher entrada sozinho e desfazer a seleção. Deixe OFF.
 
 ---
 

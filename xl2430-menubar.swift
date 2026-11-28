@@ -188,6 +188,22 @@ func apply(_ p: Profile, to link: DDCLink) {
     }
 }
 
+// Troca de entrada com retentativa. Neste monitor a escrita em 0x60 chega
+// mesmo quando ele esta exibindo a outra entrada, mas a leitura fica instavel
+// durante a troca - entao confirmar exige varias tentativas, reabrindo o
+// servico a cada uma.
+func switchInput(to value: UInt16) -> Bool {
+    for _ in 0..<3 {
+        guard let link = openDisplay() else { continue }
+        ddcWrite(link, 0x60, value)
+        for _ in 0..<4 {
+            usleep(350_000)
+            if let v = ddcRead(link, 0x60), v.cur == value { return true }
+        }
+    }
+    return false
+}
+
 // MARK: - App
 
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -297,12 +313,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func selectInput(_ sender: NSMenuItem) {
-        guard let value = sender.representedObject as? UInt16,
-              let link = openDisplay() else { return }
-        ddcWrite(link, 0x60, value)
-        // O monitor leva cerca de 1 s para trocar de fato.
-        usleep(1_000_000)
-        refresh()
+        guard let value = sender.representedObject as? UInt16 else { return }
+        statusLine.title = "trocando entrada..."
+        DispatchQueue.global().async {
+            let ok = switchInput(to: value)
+            DispatchQueue.main.async {
+                if ok {
+                    self.refresh()
+                } else {
+                    // A troca pode ter acontecido mesmo sem confirmacao: o canal
+                    // DDC fica instavel enquanto o monitor muda de fonte.
+                    self.statusLine.title = "entrada sem retorno"
+                    self.inputItems.forEach { $0.state = .off }
+                }
+            }
+        }
     }
 
     @objc func applyBrightness(_ sender: NSMenuItem) {
@@ -343,6 +368,23 @@ let writeBlocklist: [UInt8: String] = [
 func parseVCP(_ text: String) -> UInt8? {
     let clean = text.lowercased().replacingOccurrences(of: "0x", with: "")
     return UInt8(clean, radix: 16)
+}
+
+if let i = cliArgs.firstIndex(of: "--input"), i + 1 < cliArgs.count {
+    let wanted = cliArgs[i + 1].lowercased()
+    let value: UInt16
+    switch wanted {
+    case "dp", "displayport": value = 0x0F
+    case "hdmi", "hdmi-1":    value = 0x11
+    default: print("uso: --input hdmi|dp"); exit(1)
+    }
+    if switchInput(to: value) {
+        print("input = " + String(value))
+    } else {
+        print("input sem retorno (a troca pode ter acontecido)")
+        exit(4)
+    }
+    exit(0)
 }
 
 if let i = cliArgs.firstIndex(of: "--vcp"), i + 1 < cliArgs.count {
