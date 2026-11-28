@@ -154,12 +154,13 @@ struct Profile {
     let vibrance: UInt16
     let area: UInt16
     let intensity: UInt16
+    let gamma: UInt16
 }
 
 // No Mac o monitor so serve para leitura: nao faz sentido oferecer os perfis
 // de jogo aqui. O lado Windows (XL2430.exe) e que cuida dos perfis de strobing.
 let profiles: [Profile] = [
-    Profile(name: "Leitura", blur: 0, brightness: 25, vibrance: 9, area: 0, intensity: 0),
+    Profile(name: "Leitura", blur: 0, brightness: 70, vibrance: 9, area: 0, intensity: 0, gamma: 120),
 ]
 
 // MARK: - Aplicar
@@ -172,6 +173,11 @@ func apply(_ p: Profile, to link: DDCLink) {
     ddcWrite(link, 0x10, p.brightness)
     usleep(150_000)
     ddcWrite(link, 0x89, p.vibrance)
+    usleep(150_000)
+
+    // Gamma 5 (160) e o valor certo a 110 Hz, onde o painel perde gamma. A 60 Hz
+    // (HDMI) o valor correto e o 3 (120) - o 5 esmaga as sombras.
+    ddcWrite(link, 0x72, p.gamma)
     usleep(150_000)
 
     if p.area != 0 {
@@ -272,6 +278,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 //   xl2430-menubar --apply leitura    aplica um perfil e sai
 let cliArgs = CommandLine.arguments
 
+if let i = cliArgs.firstIndex(of: "--brightness"), i + 1 < cliArgs.count {
+    guard let value = UInt16(cliArgs[i + 1]), value <= 100 else {
+        print("uso: --brightness 0-100"); exit(1)
+    }
+    guard let link = openDisplay() else { print("sem display externo"); exit(2) }
+    ddcWrite(link, 0x10, value)
+    usleep(400_000)
+    if let v = ddcRead(link, 0x10) {
+        print("bright = " + String(v.cur) + " (max " + String(v.max) + ")")
+    } else {
+        print("bright = sem resposta")
+    }
+    exit(0)
+}
+
 if let i = cliArgs.firstIndex(of: "--apply"), i + 1 < cliArgs.count {
     let wanted = cliArgs[i + 1].lowercased()
     guard let link = openDisplay() else { print("sem display externo"); exit(2) }
@@ -281,7 +302,7 @@ if let i = cliArgs.firstIndex(of: "--apply"), i + 1 < cliArgs.count {
     }
     apply(p, to: link)
     usleep(400_000)
-    for (name, code) in [("blur", UInt8(0x4D)), ("bright", UInt8(0x10)), ("vibrance", UInt8(0x89))] {
+    for (name, code) in [("blur", UInt8(0x4D)), ("bright", UInt8(0x10)), ("vibrance", UInt8(0x89)), ("gamma", UInt8(0x72))] {
         if let v = ddcRead(link, code) {
             print(name + " = " + String(v.cur))
         } else {

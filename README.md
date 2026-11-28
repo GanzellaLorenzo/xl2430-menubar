@@ -7,7 +7,7 @@ quando você abre o menu.
 
 ```
 🖥 ▾
-├─ ✓ Leitura      blur off · brilho 25 · vibrance 9
+├─ ✓ Leitura      blur off · brilho 70 · gamma 3 · vibrance 9
 ├───────────────
 ├─ blur on · brilho 100
 ├───────────────
@@ -17,6 +17,13 @@ quando você abre o menu.
 **Só o perfil de leitura.** No Mac o monitor não serve para jogar — os perfis de
 strobing ficam no app do Windows. Aqui basta uma coisa: transformar o painel em
 algo confortável para texto.
+
+O gamma muda com a entrada: a 110 Hz (DisplayPort) o painel perde gamma e o
+valor certo é o preset **5**; a 60 Hz (HDMI) o certo é o **3**. Usar 5 em 60 Hz
+esmaga as sombras e é a causa mais comum de "texto ruim" nesse monitor.
+
+Brilho 70 é o padrão porque este painel tem 18 mil horas — o equivalente a 25
+num painel novo é escuro demais aqui.
 
 O item marcado é deduzido do estado real (`0x4D` e `0x10`), não de memória do app.
 
