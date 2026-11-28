@@ -28,15 +28,19 @@ make run        # abre
 make install    # copia para /Applications
 ```
 
-Para subir sozinho no login:
+Não sobe no login. Abra quando for usar:
 
 ```bash
-make agent      # instala em /Applications e carrega um LaunchAgent
-make unagent    # remove
+open /Applications/XL2430.app
 ```
 
-O LaunchAgent (`com.ganzella.xl2430.plist`) é mais confiável que Item de Login:
-roda como processo interativo e sobrevive a logout/login sem duplicar.
+Se algum dia quiser que suba sozinho, o LaunchAgent está no repo — mas o padrão é
+manual, de propósito: é uma ferramenta de sessão, não um serviço.
+
+```bash
+make agent      # opcional: instala + carrega o LaunchAgent
+make unagent    # remove
+```
 
 ## Duas máquinas no mesmo monitor
 
