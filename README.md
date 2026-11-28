@@ -100,6 +100,16 @@ repetido.
 scanout e produz imagem dupla de tela inteira, que só um bounce do dispositivo
 de vídeo (ou desligar e ligar o monitor) desfaz.
 
+**Nem `0x4E` (Area).** A transição de Area também travou o scaler sozinha, e por
+isso o valor é fixo em 48 — no perfil, `area = 0` significa "não mexe".
+
+Os dois estão no blocklist do `--vcp`, que recusa a escrita com o motivo:
+
+```
+$ xl2430-menubar --vcp 0xdc=0
+recusado: 0xDC - picture mode: a escrita trava o scaler (imagem dupla)
+```
+
 Se você apertar por acidente um dos botões do S-Switch, o monitor vai para
 FPS1/FPS2/RTS e volta ao Standard **segurando Return por 8 s** — esse caminho é
 interno do firmware e não trava.
@@ -147,17 +157,50 @@ DCPAVServiceProxy  (Location=External)
 
 ```bash
 /Applications/XL2430.app/Contents/MacOS/xl2430-menubar --probe
+/Applications/XL2430.app/Contents/MacOS/xl2430-menubar --vcp 0x87        # le
+/Applications/XL2430.app/Contents/MacOS/xl2430-menubar --vcp 0x87=6      # escreve
 ```
 
 ```
 chip=0xB7 offset=0x00
 0x4D blur       0 (max 1)
-0x10 bright     25 (max 100)
+0x10 bright     70 (max 100)
+0x12 contrast   50 (max 100)
+0x72 gamma      120 (max 160)
+0x87 sharpness  6 (max 10)
+0x89 vibrance   9 (max 20)
 0x4E area       48 (max 100)
 0x4F intensity  24 (max 25)
-0x89 vibrance   9 (max 20)
 0xDC mode       0 (max 23)
+0x60 input      17 (max 14)
+0xF0 ama        1 (max 2)
 ```
+
+## VCPs além do básico
+
+Varredura completa feita neste monitor. Todos esses respondem a Get:
+
+| VCP | Nome | Faixa | Valor de fábrica |
+|---|---|---|---|
+| `0x10` | brilho | 0–100 | 100 |
+| `0x12` | contraste | 0–100 | 50 |
+| `0x14` | color preset | 1–11 | 11 (user) |
+| `0x16` `0x18` `0x1A` | ganho R / G / B | 0–100 | 99 / 100 / 99 |
+| `0x60` | entrada | 0x03 DVI · 0x0F DP · 0x11 HDMI-1 · 0x12 HDMI-2 | 17 = HDMI-1 |
+| `0x72` | gamma | 80 / 100 / 120 / 140 / 160 | 120 (3) |
+| `0x86` | display mode | 2 = Full | 2 |
+| `0x87` | **nitidez** | 1–10, **5 é neutro** | 5 |
+| `0x89` | vibrance | 0–20 | 10 |
+| `0x8A` | saturação | 0–100 | 50 |
+| `0xB6` | tecnologia do painel | 3 | 3 |
+| `0xD5` | Instant Mode | 0–1 | 1 |
+| `0xD6` | power mode | 1 = on | 1 |
+| `0xF0` | AMA | 0 off · 1 high · 2 premium | 1 |
+
+`0x87` acima de 5 cria halo de 1 px em texto preto (realce de borda) — parece
+mais nítido de longe e embola de perto em corpo pequeno. Abaixo de 5 suaviza.
+Como o monitor está em 1080p nativo nessa entrada, **5 é o valor correto**;
+mude só se preferir o realce.
 
 ---
 
@@ -165,8 +208,13 @@ chip=0xB7 offset=0x00
 
 - HDMI nesse monitor é 60 Hz por hardware. É por isso que o perfil Leitura
   desliga o Blur Reduction: a 60 Hz o strobing vira flicker puro.
-- **Compila e roda, mas não foi exercitado com o monitor conectado** durante o
-  desenvolvimento. O primeiro teste é abrir o menu e ver se o estado aparece.
+- **Faixa RGB e formato de cor do link não são legíveis por software.** O EDID
+  deste monitor anuncia YCbCr 4:2:2 e 4:4:4 no bloco CEA, então o macOS *pode*
+  escolher 4:2:2 — que borra texto colorido. Confira no OSD em
+  `System → Information`: se aparecer `YUV` em vez de `RGB`, o link está em
+  subamostragem. `Picture → HDMI RGB PC Range` deve estar em `0-255`.
+- O perfil de cor que o macOS aplica vem do EDID; não há ICC customizado.
+  Se quiser neutralizar, `Ajustes → Monitores → Perfil de cor`.
 
 ## Relacionado
 

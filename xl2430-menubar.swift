@@ -300,7 +300,51 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 // Uso pela linha de comando:
 //   xl2430-menubar --probe            le o estado e sai
 //   xl2430-menubar --apply leitura    aplica um perfil e sai
+//   xl2430-menubar --vcp 0x87         le um VCP
+//   xl2430-menubar --vcp 0x87=6       escreve e le de volta
 let cliArgs = CommandLine.arguments
+
+// Registradores que nao devem ser escritos por este app, com o motivo:
+//   0xDC  picture mode - a escrita trava o scaler e deixa a imagem dupla
+//   0x4E  Area          - a transicao tambem travou o scaler (por isso e fixa em 48)
+let writeBlocklist: [UInt8: String] = [
+    0xDC: "picture mode: a escrita trava o scaler (imagem dupla)",
+    0x4E: "area de strobing: a transicao ja travou o scaler neste monitor",
+]
+
+func parseVCP(_ text: String) -> UInt8? {
+    let clean = text.lowercased().replacingOccurrences(of: "0x", with: "")
+    return UInt8(clean, radix: 16)
+}
+
+if let i = cliArgs.firstIndex(of: "--vcp"), i + 1 < cliArgs.count {
+    let arg = cliArgs[i + 1]
+    let parts = arg.split(separator: "=", maxSplits: 1).map(String.init)
+    guard let code = parseVCP(parts[0]) else {
+        print("uso: --vcp 0x87   ou   --vcp 0x87=6"); exit(1)
+    }
+    guard let link = openDisplay() else { print("sem display externo"); exit(2) }
+
+    if parts.count == 2 {
+        guard let value = UInt16(parts[1]) else {
+            print("valor invalido: " + parts[1]); exit(1)
+        }
+        if let reason = writeBlocklist[code] {
+            print("recusado: 0x" + String(format: "%02X", code) + " - " + reason)
+            exit(3)
+        }
+        ddcWrite(link, code, value)
+        usleep(400_000)
+    }
+
+    if let v = ddcRead(link, code) {
+        print("0x" + String(format: "%02X", code)
+              + String(format: " = %d (max %d)", v.cur, v.max))
+    } else {
+        print("0x" + String(format: "%02X", code) + " = sem resposta")
+    }
+    exit(0)
+}
 
 if let i = cliArgs.firstIndex(of: "--brightness"), i + 1 < cliArgs.count {
     guard let value = UInt16(cliArgs[i + 1]), value <= 100 else {
@@ -345,8 +389,10 @@ if CommandLine.arguments.contains("--probe") {
     }
     print(String(format: "chip=0x%02X offset=0x%02X", link.chip, link.offset))
     let known: [(String, UInt8)] = [
-        ("blur", 0x4D), ("bright", 0x10), ("area", 0x4E),
-        ("intensity", 0x4F), ("vibrance", 0x89), ("mode", 0xDC),
+        ("blur", 0x4D), ("bright", 0x10), ("contrast", 0x12),
+        ("gamma", 0x72), ("sharpness", 0x87), ("vibrance", 0x89),
+        ("area", 0x4E), ("intensity", 0x4F), ("mode", 0xDC),
+        ("input", 0x60), ("ama", 0xF0),
     ]
     for (name, code) in known {
         let label = name.padding(toLength: 10, withPad: " ", startingAt: 0)
