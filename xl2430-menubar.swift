@@ -180,9 +180,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
 
-        let blur = ddcRead(svc, 0x4D)?.cur ?? 99
-        let bright = ddcRead(svc, 0x10)?.cur ?? 0
+        // Se o monitor nao responde (outra entrada ativa, cabo fora), nao invente
+        // valores: diga que nao respondeu.
+        guard let blurV = ddcRead(svc, 0x4D), let brightV = ddcRead(svc, 0x10) else {
+            statusLine.title = "monitor não responde"
+            profileItems.forEach { $0.state = .off }
+            return
+        }
 
+        let blur = blurV.cur
+        let bright = brightV.cur
         let leitura = (blur == 0 && bright <= 40)
         for mi in profileItems { mi.state = leitura ? .on : .off }
 
